@@ -8,8 +8,14 @@
   "label": "Rclone Sync",
   // icon: a freedesktop icon name (application-x-executable, accessories-calculator …) or an .svg / .png in the project (like "icon.svg"),
   // copied into the package at build time.
-  "icon": "files",
+  "icon": "system-file-manager",
   "entry": "index.html",
+  "size": [1440, 900],
+  "backend": {
+    "entry": "server.js",
+    // The packaged rclone binary and its license travel with the backend.
+    "files": ["vendor/rclone"]
+  },
   // capabilities: the system features the app uses. "fs": true gives the app's private folder and the folders the user
   // picks for it; name public places in fs.roots, and declaring one is what gives the app access to it:
   // "fs": { "roots": ["documents"] }
@@ -23,5 +29,117 @@
   // requests: the private requests the app accepts (another app calls open('my-app', { kind: '<name>' }));
   // schemes: the URL schemes whose links it opens (lower case, without the colon).
   "requests": [],
-  "schemes": []
+  "schemes": [],
+  // Actions the Dopame OS supervisor can call directly. The page registers
+  // handlers through acde:actions; every action is backed by the same backend
+  // routes the UI uses.
+  "actions": [
+    {
+      "name": "create_local_remote",
+      "description": "Create a local-directory rclone remote. The folder must already exist and be readable.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Remote name, letters/digits/dot/dash/underscore, starting with a letter or digit.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+          },
+          "path": {
+            "type": "string",
+            "description": "Absolute path of an existing local folder."
+          }
+        },
+        "required": ["name", "path"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "path": { "type": "string" }
+        },
+        "required": ["name", "path"]
+      },
+      "annotations": { "readOnly": false }
+    },
+    {
+      "name": "list_remote",
+      "description": "List the files and folders at a path inside a local remote. Path is relative to the remote folder; use an empty string for its root.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "remote": { "type": "string", "description": "Remote name created by create_local_remote." },
+          "path": { "type": "string", "description": "Relative folder path, for example \"photos/2026\" or \"\" for the root." }
+        },
+        "required": ["remote", "path"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string" },
+                "isDir": { "type": "boolean" },
+                "size": { "type": "number" },
+                "modTime": { "type": "string" }
+              },
+              "required": ["name", "isDir", "size", "modTime"]
+            }
+          }
+        },
+        "required": ["entries"]
+      },
+      "annotations": { "readOnly": true }
+    },
+    {
+      "name": "sync_directory",
+      "description": "Start a real rclone sync from one local remote path to another in the background. Returns a jobId for get_transfer_status. Extra files at the destination are deleted, as with rclone sync.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "source": { "type": "string", "description": "Source in remote:path form, for example \"localdata:photos\"." },
+          "destination": { "type": "string", "description": "Destination in remote:path form, for example \"backup:photos\"." }
+        },
+        "required": ["source", "destination"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "jobId": { "type": "string" }
+        },
+        "required": ["jobId"]
+      },
+      "annotations": { "readOnly": false, "toolRisk": "risky" }
+    },
+    {
+      "name": "get_transfer_status",
+      "description": "Read the live status of a sync started by sync_directory: state, bytes transferred, speed, ETA and errors. Poll it until state is success or failed.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "jobId": { "type": "string", "description": "The jobId returned by sync_directory." }
+        },
+        "required": ["jobId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "state": { "type": "string", "enum": ["running", "success", "failed", "preview", "interrupted"] },
+          "bytes": { "type": "number" },
+          "speed": { "type": "number" },
+          "eta": { "type": ["number", "null"] },
+          "errors": { "type": "number" }
+        },
+        "required": ["state", "bytes", "speed", "eta", "errors"]
+      },
+      "annotations": { "readOnly": true }
+    }
+  ]
 }

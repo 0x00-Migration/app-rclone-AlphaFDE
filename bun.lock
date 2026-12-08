@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "my-app",
+      "name": "rclone-sync",
       "devDependencies": {
         "@acde/api": "file:./.acde-sdk",
       },

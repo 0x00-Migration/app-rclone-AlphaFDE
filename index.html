@@ -2,21 +2,404 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <title>Rclone Sync</title>
-    <style>
-      :root { color-scheme: light dark }
-      body { margin: 0; padding: 32px; font: 15px/1.5 system-ui, sans-serif; color: #1f1d26; background: #f6f5fa }
-      h1 { margin: 0 0 8px; font-size: 22px }
-      @media (prefers-color-scheme: dark) {
-        body { color: #e8e6f0; background: #1f1d26 }
-      }
-    </style>
+    <link rel="stylesheet" href="./src/styles.css" />
   </head>
   <body>
-    <h1>Rclone Sync</h1>
-    <p data-i18n="intro"></p>
-    <p id="status"></p>
+    <header class="topbar">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <rect x="2" y="6" width="28" height="20" rx="4" fill="none" stroke="currentColor" stroke-width="2" />
+          <path d="M8 13h11m0 0-3.5-3.5M19 13l-3.5 3.5M24 21H13m0 0 3.5-3.5M13 21l3.5 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <div>
+          <h1>Rclone Sync</h1>
+          <p class="tagline">Local remotes, real rclone transfers</p>
+        </div>
+      </div>
+      <div id="engine-status" class="engine-status" role="status" aria-live="polite">Starting rclone…</div>
+    </header>
+
+    <div class="layout">
+      <nav class="sidenav" aria-label="Main sections">
+        <button type="button" class="nav-button" data-view="remotes" aria-current="page">Remotes</button>
+        <button type="button" class="nav-button" data-view="files">Files</button>
+        <button type="button" class="nav-button" data-view="sync">Sync</button>
+        <button type="button" class="nav-button" data-view="history">History</button>
+        <button type="button" class="nav-button" data-view="plans">Plans</button>
+        <button type="button" class="nav-button" data-view="rules">Exclusion rules</button>
+      </nav>
+
+      <main class="main" id="main">
+        <section id="view-remotes" class="view" aria-labelledby="remotes-heading">
+          <div class="view-head">
+            <div>
+              <h2 id="remotes-heading">Remotes</h2>
+              <p class="view-intro">Create local rclone remotes, then browse or synchronise their folders.</p>
+            </div>
+            <button type="button" class="secondary" id="refresh-remotes">Refresh remotes</button>
+          </div>
+          <div class="two-col">
+            <article class="panel" aria-labelledby="add-remote-heading">
+              <h3 id="add-remote-heading">Add a local remote</h3>
+              <form id="remote-form" aria-label="Create local remote">
+                <div class="field">
+                  <label for="remote-name">Remote name</label>
+                  <input id="remote-name" name="name" type="text" required autocomplete="off" spellcheck="false" placeholder="localdata" />
+                </div>
+                <div class="field">
+                  <label for="remote-path">Local folder</label>
+                  <input id="remote-path" name="path" type="text" required autocomplete="off" spellcheck="false" placeholder="/Users/you/Documents/data" />
+                </div>
+                <p class="hint">The folder must already exist. Rclone is asked to create a <code>local</code> remote; the folder mapping is kept by this app.</p>
+                <div class="form-actions">
+                  <button type="submit" class="primary" id="remote-submit">Create local remote</button>
+                </div>
+                <p id="remote-form-status" class="form-status" role="status" aria-live="polite"></p>
+              </form>
+            </article>
+            <article class="panel" aria-labelledby="remotes-list-heading">
+              <h3 id="remotes-list-heading">Your remotes</h3>
+              <p id="remotes-empty" class="empty">No remotes yet. Create one on the left.</p>
+              <ul id="remotes-list" class="remote-list" aria-label="Remotes"></ul>
+              <p id="remotes-status" class="form-status" role="status" aria-live="polite"></p>
+            </article>
+          </div>
+        </section>
+
+        <section id="view-files" class="view" hidden aria-labelledby="files-heading">
+          <div class="view-head">
+            <div>
+              <h2 id="files-heading">Files</h2>
+              <p class="view-intro">Browse a remote folder, enter subdirectories and go back up.</p>
+            </div>
+          </div>
+          <article class="panel" aria-labelledby="browser-heading">
+            <h3 id="browser-heading" class="visually-hidden">Remote browser</h3>
+            <div class="toolbar">
+              <div class="field field-inline">
+                <label for="browse-remote">Remote</label>
+                <select id="browse-remote" aria-label="Remote to browse"></select>
+              </div>
+              <button type="button" class="secondary" id="browse-up" disabled>Up one level</button>
+              <button type="button" class="secondary" id="browse-refresh">Refresh folder</button>
+            </div>
+            <p class="path-line">Path: <span id="browse-path" class="path">/</span></p>
+            <p id="files-status" class="form-status" role="status" aria-live="polite">Choose a remote to browse.</p>
+            <div class="table-wrap">
+              <table id="files-table" class="data-table" aria-label="Remote files">
+                <thead>
+                  <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col">Type</th>
+                    <th scope="col">Size</th>
+                    <th scope="col">Modified</th>
+                  </tr>
+                </thead>
+                <tbody id="files-body"></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <section id="view-sync" class="view" hidden aria-labelledby="sync-heading">
+          <div class="view-head">
+            <div>
+              <h2 id="sync-heading">Sync</h2>
+              <p class="view-intro">Preview a dry run, then synchronise one folder into another with live rclone statistics.</p>
+            </div>
+          </div>
+          <div class="two-col">
+            <article class="panel" aria-labelledby="sync-form-heading">
+              <h3 id="sync-form-heading">Sync settings</h3>
+              <form id="sync-form" aria-label="Directory sync">
+                <fieldset>
+                  <legend>Source</legend>
+                  <div class="field">
+                    <label for="sync-source-remote">Source remote</label>
+                    <select id="sync-source-remote" aria-label="Source remote"></select>
+                  </div>
+                  <div class="field">
+                    <label for="sync-source-path">Source path</label>
+                    <input id="sync-source-path" type="text" autocomplete="off" spellcheck="false" placeholder="photos/2026" />
+                  </div>
+                </fieldset>
+                <fieldset>
+                  <legend>Destination</legend>
+                  <div class="field">
+                    <label for="sync-dest-remote">Destination remote</label>
+                    <select id="sync-dest-remote" aria-label="Destination remote"></select>
+                  </div>
+                  <div class="field">
+                    <label for="sync-dest-path">Destination path</label>
+                    <input id="sync-dest-path" type="text" autocomplete="off" spellcheck="false" placeholder="backup/photos" />
+                  </div>
+                </fieldset>
+                <div class="field">
+                  <label for="sync-filter">Exclusion rules</label>
+                  <select id="sync-filter" aria-label="Exclusion rules"></select>
+                </div>
+                <p class="hint">rclone sync mirrors the source and deletes extra files at the destination. Preview first when unsure.</p>
+                <div class="form-actions">
+                  <button type="button" class="secondary" id="preview-button">Preview changes (dry run)</button>
+                  <button type="submit" class="primary" id="sync-start-button">Start sync</button>
+                </div>
+                <p id="sync-form-status" class="form-status" role="status" aria-live="polite"></p>
+              </form>
+            </article>
+            <article class="panel" aria-labelledby="sync-progress-heading">
+              <h3 id="sync-progress-heading">Transfer progress</h3>
+              <p id="sync-state" class="sync-state" role="status" aria-live="polite">Idle. Preview or start a sync.</p>
+              <div
+                id="sync-progress"
+                class="progress-track"
+                role="progressbar"
+                aria-label="Sync progress"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow="0"
+                aria-valuetext="0%"
+              >
+                <div class="progress-fill" id="sync-progress-fill"></div>
+              </div>
+              <dl class="stats-grid">
+                <div><dt>Transferred</dt><dd id="stat-bytes">—</dd></div>
+                <div><dt>Speed</dt><dd id="stat-speed">—</dd></div>
+                <div><dt>ETA</dt><dd id="stat-eta">—</dd></div>
+                <div><dt>Errors</dt><dd id="stat-errors">0</dd></div>
+                <div class="wide"><dt>Current file</dt><dd id="stat-file" class="path">—</dd></div>
+              </dl>
+              <p id="sync-error" class="error-text" role="alert" hidden></p>
+            </article>
+          </div>
+        </section>
+
+        <section id="view-history" class="view" hidden aria-labelledby="history-heading">
+          <div class="view-head">
+            <div>
+              <h2 id="history-heading">History</h2>
+              <p class="view-intro">Every sync and dry run, with its result, error summary and exportable report.</p>
+            </div>
+            <button type="button" class="secondary" id="refresh-history">Refresh history</button>
+          </div>
+          <article class="panel" aria-labelledby="history-table-heading">
+            <h3 id="history-table-heading" class="visually-hidden">Transfer history</h3>
+            <p id="history-status" class="form-status" role="status" aria-live="polite"></p>
+            <p id="history-empty" class="empty">No transfers yet. Run a sync or a preview.</p>
+            <div class="table-wrap">
+              <table class="data-table" aria-label="Transfer history">
+                <thead>
+                  <tr>
+                    <th scope="col">Started</th>
+                    <th scope="col">Source</th>
+                    <th scope="col">Destination</th>
+                    <th scope="col">Result</th>
+                    <th scope="col">Duration</th>
+                    <th scope="col">Details</th>
+                  </tr>
+                </thead>
+                <tbody id="history-body"></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <section id="view-plans" class="view" hidden aria-labelledby="plans-heading">
+          <div class="view-head">
+            <div>
+              <h2 id="plans-heading">Plans</h2>
+              <p class="view-intro">Save a recurring sync. Scheduled plans run inside the app; no system cron is used.</p>
+            </div>
+            <button type="button" class="secondary" id="refresh-plans">Refresh plans</button>
+          </div>
+          <div class="two-col">
+            <article class="panel" aria-labelledby="plan-form-heading">
+              <h3 id="plan-form-heading">Create a sync plan</h3>
+              <form id="plan-form" aria-label="Create sync plan">
+                <div class="field">
+                  <label for="plan-name">Plan name</label>
+                  <input id="plan-name" type="text" required autocomplete="off" placeholder="Nightly photos backup" />
+                </div>
+                <fieldset>
+                  <legend>Source</legend>
+                  <div class="field">
+                    <label for="plan-source-remote">Source remote</label>
+                    <select id="plan-source-remote" aria-label="Plan source remote"></select>
+                  </div>
+                  <div class="field">
+                    <label for="plan-source-path">Source path</label>
+                    <input id="plan-source-path" type="text" autocomplete="off" spellcheck="false" placeholder="photos" />
+                  </div>
+                </fieldset>
+                <fieldset>
+                  <legend>Destination</legend>
+                  <div class="field">
+                    <label for="plan-dest-remote">Destination remote</label>
+                    <select id="plan-dest-remote" aria-label="Plan destination remote"></select>
+                  </div>
+                  <div class="field">
+                    <label for="plan-dest-path">Destination path</label>
+                    <input id="plan-dest-path" type="text" autocomplete="off" spellcheck="false" placeholder="backup/photos" />
+                  </div>
+                </fieldset>
+                <div class="field">
+                  <label for="plan-filter">Exclusion rules</label>
+                  <select id="plan-filter" aria-label="Plan exclusion rules"></select>
+                </div>
+                <div class="field">
+                  <label for="plan-schedule">Schedule</label>
+                  <select id="plan-schedule" aria-label="Plan schedule">
+                    <option value="manual">Manual only</option>
+                    <option value="interval">Every N minutes</option>
+                    <option value="daily">Daily at a time</option>
+                  </select>
+                </div>
+                <div class="field" id="plan-interval-field" hidden>
+                  <label for="plan-interval">Interval in minutes</label>
+                  <input id="plan-interval" type="number" min="1" max="10080" value="60" />
+                </div>
+                <div class="field" id="plan-time-field" hidden>
+                  <label for="plan-time">Daily time (24-hour)</label>
+                  <input id="plan-time" type="time" value="03:00" />
+                </div>
+                <div class="form-actions">
+                  <button type="submit" class="primary" id="plan-submit">Save plan</button>
+                </div>
+                <p id="plan-form-status" class="form-status" role="status" aria-live="polite"></p>
+              </form>
+            </article>
+            <article class="panel" aria-labelledby="plans-list-heading">
+              <h3 id="plans-list-heading">Saved plans</h3>
+              <p id="plans-empty" class="empty">No plans yet. Create one on the left.</p>
+              <ul id="plans-list" class="plan-list" aria-label="Sync plans"></ul>
+              <p id="plans-status" class="form-status" role="status" aria-live="polite"></p>
+            </article>
+          </div>
+        </section>
+
+        <section id="view-rules" class="view" hidden aria-labelledby="rules-heading">
+          <div class="view-head">
+            <div>
+              <h2 id="rules-heading">Exclusion rules</h2>
+              <p class="view-intro">Build include and exclude rules by pattern, directory, extension or size, then attach a rule set to a sync or plan.</p>
+            </div>
+            <button type="button" class="secondary" id="refresh-filters">Refresh rule sets</button>
+          </div>
+          <div class="two-col">
+            <article class="panel" aria-labelledby="rulesets-heading">
+              <h3 id="rulesets-heading">Rule sets</h3>
+              <form id="filter-create-form" aria-label="Create rule set">
+                <div class="field">
+                  <label for="filter-new-name">New rule set name</label>
+                  <input id="filter-new-name" type="text" required autocomplete="off" placeholder="Skip caches and logs" />
+                </div>
+                <div class="form-actions">
+                  <button type="submit" class="secondary" id="filter-create-submit">Create rule set</button>
+                </div>
+              </form>
+              <hr />
+              <div class="field">
+                <label for="filter-select">Rule set to edit</label>
+                <select id="filter-select" aria-label="Rule set to edit"></select>
+              </div>
+              <form id="filter-name-form" aria-label="Rename rule set">
+                <div class="field">
+                  <label for="filter-name">Rule set name</label>
+                  <input id="filter-name" type="text" required autocomplete="off" />
+                </div>
+                <div class="form-actions">
+                  <button type="submit" class="secondary" id="filter-save-name">Save name</button>
+                  <button type="button" class="danger-button" id="filter-delete">Delete rule set</button>
+                </div>
+              </form>
+              <p id="filter-status" class="form-status" role="status" aria-live="polite"></p>
+            </article>
+            <article class="panel" aria-labelledby="rules-list-heading">
+              <h3 id="rules-list-heading">Rules in this set</h3>
+              <p id="rules-empty" class="empty">Select a rule set, or create one on the left.</p>
+              <div class="table-wrap">
+                <table class="data-table" aria-label="Rules in selected set">
+                  <thead>
+                    <tr>
+                      <th scope="col">Action</th>
+                      <th scope="col">Match</th>
+                      <th scope="col">Value</th>
+                      <th scope="col">Remove</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rules-body"></tbody>
+                </table>
+              </div>
+              <form id="rule-form" aria-label="Add rule">
+                <div class="rule-form-row">
+                  <div class="field field-inline">
+                    <label for="rule-action">Action</label>
+                    <select id="rule-action" aria-label="Rule action">
+                      <option value="exclude">Exclude</option>
+                      <option value="include">Include</option>
+                    </select>
+                  </div>
+                  <div class="field field-inline">
+                    <label for="rule-kind">Match type</label>
+                    <select id="rule-kind" aria-label="Rule match type">
+                      <option value="pattern">Glob pattern</option>
+                      <option value="extension">File extension</option>
+                      <option value="directory">Directory</option>
+                      <option value="size-min">Minimum size</option>
+                      <option value="size-max">Maximum size</option>
+                    </select>
+                  </div>
+                  <div class="field field-inline grow">
+                    <label for="rule-value">Value</label>
+                    <input id="rule-value" type="text" required autocomplete="off" spellcheck="false" placeholder="*.tmp" />
+                  </div>
+                  <button type="submit" class="secondary" id="rule-add">Add rule</button>
+                </div>
+                <p class="hint" id="rule-hint">Patterns use rclone glob syntax, for example <code>*.tmp</code> or <code>cache/**</code>.</p>
+                <p id="rule-status" class="form-status" role="status" aria-live="polite"></p>
+              </form>
+            </article>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <dialog id="preview-dialog" class="dialog" aria-labelledby="preview-title">
+      <h2 id="preview-title">Dry-run preview</h2>
+      <p id="preview-summary" class="dialog-summary"></p>
+      <div id="preview-content" class="dialog-body"></div>
+      <p id="preview-note" class="hint"></p>
+      <div class="dialog-actions">
+        <button type="button" class="secondary" id="preview-cancel">Cancel</button>
+        <button type="button" class="primary" id="preview-confirm">Start sync now</button>
+      </div>
+    </dialog>
+
+    <dialog id="history-dialog" class="dialog dialog-wide" aria-labelledby="history-dialog-title">
+      <h2 id="history-dialog-title">Transfer details</h2>
+      <div id="history-detail" class="dialog-body"></div>
+      <div class="dialog-actions">
+        <button type="button" class="secondary" id="export-csv">Export CSV</button>
+        <button type="button" class="secondary" id="export-json">Export JSON</button>
+        <button type="button" class="primary" id="history-dialog-close">Close</button>
+      </div>
+      <p id="history-dialog-status" class="form-status" role="status" aria-live="polite"></p>
+    </dialog>
+
+    <dialog id="export-dialog" class="dialog" aria-labelledby="export-title">
+      <h2 id="export-title">Report exported</h2>
+      <p id="export-summary" class="dialog-summary"></p>
+      <p id="export-path" class="path export-path"></p>
+      <div class="dialog-actions">
+        <a id="export-link" class="button secondary" href="#" download>Download copy</a>
+        <button type="button" class="secondary" id="export-save">Save a copy…</button>
+        <button type="button" class="primary" id="export-close">Close</button>
+      </div>
+      <p id="export-status" class="form-status" role="status" aria-live="polite"></p>
+    </dialog>
+
     <script type="module" src="./src/main.js"></script>
   </body>
 </html>
